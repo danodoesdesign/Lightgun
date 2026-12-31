@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: MIT OR GPL-3.0-or-later
+# See ../LICENSE and ../LICENSES/GPL-3.0-or-later.txt
+
 """Build the Sinden controller's display mesh in Blender 5.2, with no add-ons.
 
 Run from the repository root. All measurements are relative to the shell.

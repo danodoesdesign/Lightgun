@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: MIT OR GPL-3.0-or-later
+# See ../LICENSE and ../LICENSES/GPL-3.0-or-later.txt
+
 """Optional editable display rig and studio camera for the Blender file."""
 
 import bpy

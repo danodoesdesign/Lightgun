@@ -4,15 +4,16 @@ The menu uses components from BarKit by Daniel O'Hara, distributed under
 the MIT License. See Vendor/BarKit/LICENSE in the source or
 BarKit-LICENSE.txt in the app's Resources folder.
 
-The wire protocol and the two fixed handshake phrases in
-Sources/LightgunCore/HandshakePhrases.swift follow sindenrs by Chaz Schlarp.
-The phrases come from src/protocol/auth.rs at commit
-9c287a7c16612712382521c872d8eacba3874e29.
-https://github.com/schlarpc/sindenrs
+Sources/SindenGun follows the wire protocol in Chaz Schlarp's sindenrs.
+Sources/LightgunCore/HandshakePhrases.swift copies the two fixed phrases
+from src/protocol/auth.rs in that project.
+https://github.com/schlarpc/sindenrs/blob/9c287a7c16612712382521c872d8eacba3874e29/src/protocol/auth.rs
 
-The macOS camera controls follow tools/macos/uvcctl.c from the
-sindenrs-macos fork.
-https://github.com/TheTomBritton/sindenrs-macos
+The camera controls in Sources/CameraControl follow the macOS USB camera
+example by TheBrinkOfTomorrow, via TheTomBritton's sindenrs-macos fork.
+https://github.com/TheTomBritton/sindenrs-macos/blob/a5c31ca973f55d10ebd3375a012c866c64a040d1/tools/macos/uvcctl.c
+
+Both projects include the following licence.
 
 MIT License
 

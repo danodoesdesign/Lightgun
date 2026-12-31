@@ -4,6 +4,12 @@ The two device views share one indexed mesh and one ambient occlusion texture. B
 
 The shell, controls and camera are original geometry. Reference material included [Sinden’s product photos](https://www.sindenshop.com/products/sinden-lightgun-with-recoil) and local video of the two controllers. No source photos or video are embedded. This is a visual model with approximate proportions. The trailing USB lead stops at its socket so it can turn freely.
 
+## Licences
+
+You can use [build.py](build.py) and [studio.py](studio.py) under either the [MIT licence](../LICENSE) or the [GNU General Public License, version 3 or later](../LICENSES/GPL-3.0-or-later.txt). Both scripts use [Blender’s Python API](https://www.blender.org/about/license/).
+
+Lightgun loads the generated mesh and texture directly. These assets use the project’s MIT licence. The build script converts lettering from the Mac’s copy of DIN Condensed Bold into geometry. The repository and app contain no font files.
+
 ## Rebuild the assets
 
 From the project root, use Blender 5.2 on macOS with the system’s DIN Condensed Bold font.

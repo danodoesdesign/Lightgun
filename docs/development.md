@@ -15,11 +15,17 @@
 | [aimreplay](../Sources/aimreplay) | Local playback of tracking tests |
 | [Tests](../Tests/LightgunTests) and [Checks](../Checks) | Swift tests and native checks with known aim points |
 
+## Source history
+
+The original Lightgun starter kit from December 2026 included the first versions of [AimCore](../Sources/AimCore) and [SindenGun](../Sources/SindenGun), the two C checks and their [simulated pictures](../Checks/pictures). The [third-party notices](../NOTICE) identify the upstream USB protocol, handshake phrases and camera example.
+
 ## Menu bar
 
 Lightgun starts as a menu bar app. The scope and the setup window share one `AppModel` and the same USB sessions. Each 3D view owns its pose and uses the same switch reports as the main window. Camera frames stay out of the menu. A minimised setup window keeps its Dock icon. Closing setup removes the Dock icon unless the user disabled the menu.
 
-The [vendored components](../Vendor/BarKit/Sources/BarKit) match the [BarKit revision](../Vendor/BarKit/REVISION) used by Rotary. The package compiles them as a Swift 6 target and includes the [MIT licence](../Vendor/BarKit/LICENSE) in the app bundle. The build script verifies the pinned file list and checksums in [BarKit.sha256](../scripts/BarKit.sha256). No sibling checkout is required.
+Lightgun includes the [BarKit components](../Vendor/BarKit/Sources/BarKit) it uses. [REVISION](../Vendor/BarKit/REVISION) identifies the original development snapshot. All the source files are here, so you can build without fetching that revision or checking out another repository.
+
+The package compiles these files as a Swift 6 target. The build script verifies the file list and checksums against [BarKit.sha256](../scripts/BarKit.sha256). Both app bundles include the [Lightgun licence](../LICENSE), [BarKit licence](../Vendor/BarKit/LICENSE) and [third-party notices](../NOTICE).
 
 ## Preview the interface
 

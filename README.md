@@ -58,8 +58,12 @@ swift test
 sh check.sh
 ```
 
-[Development guide](docs/development.md) · [3D model](Model/README.md) · [Third-party notices](NOTICE)
+[Development guide](docs/development.md) · [3D model](Model/README.md) · [Source history](docs/development.md#source-history)
+
+## Licences and credits
+
+Lightgun and its generated 3D assets use the [MIT licence](LICENSE). You can use the [two optional Blender scripts](Model/README.md#licences) under MIT or the [GNU GPL v3 or later](LICENSES/GPL-3.0-or-later.txt).
+
+The menu uses [BarKit](Vendor/BarKit/LICENSE). The USB protocol and camera controls draw on [sindenrs](https://github.com/schlarpc/sindenrs) and [sindenrs-macos](https://github.com/TheTomBritton/sindenrs-macos). The [third-party notices](NOTICE) include credits and licence terms.
 
 Lightgun is an independent project. Sinden is the name of the compatible hardware.
-
-[MIT licence](LICENSE)
