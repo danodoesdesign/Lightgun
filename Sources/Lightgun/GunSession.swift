@@ -4,6 +4,28 @@ import LightgunModel
 import Observation
 import os
 
+/// Exactly one pending main-thread delivery per gun. If drawing falls
+/// behind, replace the pending frame and its matching geometry together.
+final class PreviewFrames: Sendable {
+    typealias Frame = (image: CGImage, reading: AimReading)
+    private let latest = OSAllocatedUnfairLock<Frame?>(initialState: nil)
+
+    func offer(_ image: CGImage, reading: AimReading) -> Bool {
+        latest.withLock { pending in
+            let enqueue = pending == nil
+            pending = (image, reading)
+            return enqueue
+        }
+    }
+
+    func take() -> Frame? {
+        latest.withLock { pending in
+            defer { pending = nil }
+            return pending
+        }
+    }
+}
+
 /// One plugged-in gun: its connection, its camera and what's going on with both.
 @MainActor @Observable final class GunSession: Identifiable {
     enum State: Equatable { case connecting, settingUp, ready, failed(String) }
@@ -18,8 +40,16 @@ import os
     /// The camera's exposure now, in tenths of a millisecond.
     private(set) var exposure = AutoExposure.usual
     @ObservationIgnored private var auto = AutoExposure()
+    @ObservationIgnored private var photoMeter = PhotoExposure()
+    @ObservationIgnored private let exposureWriter = ExposureWriter()
+    @ObservationIgnored private var settingExposure = false
+    private(set) var usingCameraAuto = false
     private(set) var cameraRunning = false
-    private(set) var picture: CGImage?
+    // Keep the shutter and filmstrip independent of live frame invalidations.
+    private(set) var picture: CGImage? {
+        didSet { if (oldValue == nil) != (picture == nil) { hasPicture = picture != nil } }
+    }
+    private var hasPicture = false
     private(set) var reading = AimReading()
     private(set) var rate = 0.0
     /// The camera is working but nothing in its picture is bright enough to be a screen.
@@ -85,14 +115,17 @@ import os
             if case .buttons(let b, _, _) = e { live.withLock { $0 }?.handle(buttons: b) }
             DispatchQueue.main.async { self?.handle(e) }
         }
+        let preview = PreviewFrames()
         worker = AimWorker(board: board, onOutput: { [weak self] o in
             let aim = live.withLock { $0 }?.handle(o.reading)
             DispatchQueue.main.async { self?.show(o, aim) }
         },
-                           onPicture: { [weak self] p in
-                               let image = p.image, reading = p.reading
-                               DispatchQueue.main.async { self?.show(image, reading: reading) }
-                           })
+        onPicture: { [weak self] p in
+            guard let image = p.image, preview.offer(image, reading: p.reading) else { return }
+            DispatchQueue.main.async {
+                if let frame = preview.take() { self?.show(frame.image, reading: frame.reading) }
+            }
+        })
         connection.open(after: wait)
     }
 
@@ -175,7 +208,7 @@ import os
                 if let r = learner?.result { learner = nil; settings.slots = r; send() }
             }
         case .failed(let why, let canRetry):
-            state = .failed(why); inputs.report([]); lineUpSights(false); brain?.stop(); camera?.stop(); cameraRunning = false; model.refreshFeed(); model.overlay.removeCrosshair(key)
+            state = .failed(why); inputs.report([]); lineUpSights(false); brain?.stop(); stopCamera(); model.refreshFeed(); model.overlay.removeCrosshair(key)
             if canRetry { model.reconnect(self, afterRunning: readyAt.map { hostTime() - $0 } ?? 0) }
         }
     }
@@ -183,7 +216,13 @@ import os
     private func changed(from old: GunSettings) {
         guard loaded else { return }
         model.save(settings, for: key)
-        if old.exposure != settings.exposure || old.autoExposure != settings.autoExposure { resetExposure() }
+        if old.photoExposure != settings.photoExposure {
+            if takesPhotos { resetExposure(start: exposure, adjusting: settings.photoExposure != nil) }
+            var other = old
+            other.photoExposure = settings.photoExposure
+            if settings == other { return }     // Never reconfigure the gun or restart the feed for a slider.
+        }
+        if !takesPhotos, old.exposure != settings.exposure || old.autoExposure != settings.autoExposure { resetExposure() }
         if old.lens != settings.lens || old.upsideDown != settings.upsideDown || old.boreSignX != settings.boreSignX || old.boreSignY != settings.boreSignY
             || old.sightX != settings.sightX || old.sightY != settings.sightY { setUpWorker() }
         if old.mode != settings.mode || old.crosshairOverride != settings.crosshairOverride {
@@ -205,7 +244,7 @@ import os
         lineUpSights(false); learner = nil
         brain?.stop()
         endTest()
-        camera?.stop(); cameraRunning = false; cameraProblem = nil; picture = nil; still = nil; reading = AimReading(); rate = 0; seesOnlyBlack = false
+        stopCamera(); cameraProblem = nil; still = nil; reading = AimReading(); seesOnlyBlack = false
         model.stopMarks(for: self); model.overlay.removeCrosshair(key)
     }
 
@@ -283,31 +322,80 @@ import os
     private func cameraStopped(_ why: String) {
         guard cameraRunning, !closed else { return }
         appLog.error("Camera problem: \(why, privacy: .public)")
-        cameraProblem = why; camera?.stop(); cameraRunning = false; model.overlay.removeCrosshair(key); model.refreshFeed()
+        cameraProblem = why; stopCamera(); model.overlay.removeCrosshair(key); model.refreshFeed()
         DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in self?.startCamera() }
+    }
+
+    private func stopCamera() {
+        exposureWriter.cancel()
+        cameraRunning = false
+        camera?.stop()
+        picture = nil
+        resetRate()
     }
 
     func startCamera() {
         guard let camera, !closed, !cameraRunning, settings.on, info != nil, !hasFailed, model.simulated || Permission.camera.isGranted else { return }
         cameraRunning = true; lastFrameAt = hostTime() + 3
+        resetRate()
         resetExposure()
         camera.start(into: worker) { [weak self] why in DispatchQueue.main.async { self?.cameraStopped(why) } }
         if !model.simulated { model.feed.add(worker, id: id.description) }
         model.refreshFeed()
     }
 
-    private let exposureQueue = DispatchQueue(label: "exposure", qos: .userInitiated)
-    /// Back to the chosen exposure, or to working it out afresh. For pictures the camera chooses, as it would for any room.
-    private func resetExposure() { auto = AutoExposure(); setExposure(takesPhotos ? nil : settings.autoExposure ? auto.exposure : settings.exposure) }
-    /// Nil leaves it to the camera.
-    private func setExposure(_ v: Int?) {
-        if let v { exposure = v }
-        worker.use(exposure: v ?? 0); guard let camera else { return }
-        // One at a time and in order, so the last one asked for is the one that sticks.
-        exposureQueue.async { [weak self] in
-            var problem: String?
-            do { try camera.setExposure(v) } catch { problem = error.localizedDescription }
-            DispatchQueue.main.async { [problem] in self?.exposureProblem = problem }
+    /// Separate metering and preferences for room photos and screen tracking.
+    func resetExposure(start: Int = AutoExposure.usual, adjusting: Bool = false) {
+        if takesPhotos {
+            photoMeter = PhotoExposure(start: start)
+            setExposure(settings.photoExposure.map(PhotoExposure.bounded) ?? photoMeter.exposure, adjusting: adjusting)
+        } else {
+            auto = AutoExposure()
+            setExposure(settings.autoExposure ? auto.exposure : settings.exposure)
+        }
+    }
+
+    private func setExposure(_ shutter: Int, adjusting: Bool = false) {
+        guard !closed, cameraRunning, let camera else { return }
+        exposure = shutter
+        settingExposure = true
+        exposureProblem = nil
+        usingCameraAuto = false
+        worker.use(exposure: shutter)
+        exposureWriter.set(shutter, on: camera, photos: takesPhotos, adjusting: adjusting) { [weak self] result in
+            guard let self else { return }
+            self.settingExposure = false
+            switch result {
+            case .applied: break
+            case .cameraAuto: self.usingCameraAuto = true
+            case .failed(let problem): self.exposureProblem = problem
+            }
+        }
+    }
+
+    @ObservationIgnored private var previewSince = 0.0
+    @ObservationIgnored private var photoRateSince: Double?
+    private func resetRate() {
+        previewSince = hostTime()
+        frames = 0
+        rate = 0
+        rateSince = previewSince
+        photoRateSince = nil
+    }
+
+    /// Count intervals between capture timestamps, independent of how often
+    /// the window is drawn or how long the main thread happens to be busy.
+    private func measurePhotoRate(at time: Double) {
+        guard let start = photoRateSince, time > start else {
+            photoRateSince = time
+            frames = 0
+            return
+        }
+        frames += 1
+        if time - start >= 0.75 {
+            rate = Double(frames) / (time - start)
+            frames = 0
+            photoRateSince = time
         }
     }
 
@@ -316,7 +404,15 @@ import os
         let r = o.reading
         lastFrameAt = r.time
         if cameraProblem != nil { cameraProblem = nil }
-        guard !takesPhotos else { return }
+        guard (o.job == .photos) == takesPhotos else { return }
+        if takesPhotos {
+            measurePhotoRate(at: r.time)
+            if settings.photoExposure == nil, !settingExposure, !usingCameraAuto, exposureProblem == nil,
+               let sample = o.photoLight, let next = photoMeter.update(sample, time: r.time) {
+                setExposure(next)
+            }
+            return
+        }
         frames += 1
         sighting?.see(r)
         if r.trusted, r.screen != aimedAt { aimedAt = r.screen; appLog.notice("\(self.settings.name, privacy: .public) aims at \(self.model.screenName(r.screen) ?? "a screen", privacy: .public)") }
@@ -395,7 +491,7 @@ import os
     }
 
     var shutterReady: Bool {
-        inBooth && state == .ready && resend == nil && takesPhotos && cameraRunning && picture != nil
+        inBooth && state == .ready && resend == nil && takesPhotos && cameraRunning && hasPicture
     }
     func capturePhoto() {
         guard shutterReady else { return }
@@ -405,11 +501,12 @@ import os
     /// From looking for a screen to taking pictures, or back.
     private func changeCameraUse() {
         if takesPhotos { lineUpSights(false); endTest(); reading = AimReading(); seesOnlyBlack = false }
+        resetRate()
         picture = nil; still = nil; photoNote = nil; resetExposure()
     }
     /// One that was on its way when the camera stopped, or when nobody needs it any more, doesn't count.
     private func show(_ i: CGImage?, reading: AimReading) {
-        guard cameraRunning, takesPhotos || watching > 0 else { return }
+        guard cameraRunning, reading.time >= previewSince, takesPhotos || watching > 0 else { return }
         // Only publish geometry at preview cadence, paired with the exact
         // frame. The aiming worker still handles every camera reading.
         if !takesPhotos { pictureReading = reading }
@@ -495,7 +592,7 @@ import os
 
     /// Kick off, then let go. Runs `done` even if the gun is frozen.
     func close(done: (@Sendable () -> Void)? = nil) {
-        closed = true; inBooth = false; inputs.report([]); lineUpSights(false); resend?.cancel(); brain?.stop(); camera?.stop(); model.feed.remove(id: id.description); model.overlay.removeCrosshair(key)
+        closed = true; inBooth = false; inputs.report([]); lineUpSights(false); resend?.cancel(); brain?.stop(); stopCamera(); model.feed.remove(id: id.description); model.overlay.removeCrosshair(key)
         connection.close(done: done)
     }
 }

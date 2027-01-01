@@ -74,7 +74,7 @@ import Simulation
         func look(_ n: Int) { for _ in 0..<n { w.queue.sync { w.process(picture, width: 640, height: 480, stride: 640, colour: colour, colourStride: 640, time: t) }; t += 1 / 60.0 } }
         look(6); #expect(got.value.last?.trusted == true); #expect(live.value.isEmpty)
         w.takePhoto(at: t) { p in taken.change { $0.append(p) } }; #expect(await wait { taken.value.count == 1 }); #expect(taken.value.first.flatMap { $0 } == nil, "there's no picture to take unless that's what it's doing")
-        w.use(for: .photos); let before = got.value.count; look(30); #expect(got.value.dropFirst(before).allSatisfy { !$0.trusted && $0.state == .lost && $0.time > 0 }); #expect(live.value.count == 15 && live.value.allSatisfy { $0.colour != nil })
+        w.use(for: .photos); let before = got.value.count; look(30); #expect(got.value.dropFirst(before).allSatisfy { !$0.trusted && $0.state == .lost && $0.time > 0 }); #expect(live.value.count == 30 && live.value.allSatisfy { $0.colour != nil })
         w.takePhoto(at: t) { p in taken.change { $0.append(p) } }; #expect(await wait { taken.value.count == 2 }); #expect((taken.value.last.flatMap { $0 }?.colour) != nil)
         w.use(for: .aiming); look(12); #expect(got.value.last?.trusted == true); #expect(abs((got.value.last?.x ?? 0) - 0.4) < 0.005)
         w.use(for: .nothing); look(8); #expect(got.value.last?.trusted == false)

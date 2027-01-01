@@ -187,8 +187,10 @@ struct GunView: View {
     @ViewBuilder private var camera: some View {
         Section {
             CameraPictureView(gun: gun)
-            if photos { PhotosRow(gun: gun, model: model) }
-            else { CameraView(gun: gun, model: model) }
+            if photos {
+                PhotoExposureControls(gun: gun, compact: true)
+                PhotosRow(gun: gun, model: model)
+            } else { CameraView(gun: gun, model: model) }
         } footer: {
             if photos {
                 Note("Pictures are 640 by 480, the most the gun’s camera gives. They’re saved on this Mac, in the Lightgun folder in Pictures.")

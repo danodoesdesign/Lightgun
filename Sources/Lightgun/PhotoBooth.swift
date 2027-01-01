@@ -61,6 +61,25 @@ private struct CameraUnavailable: View {
     }
 }
 
+/// Only this view observes the live image. Metering, controls and thumbnails
+/// change at their own pace, even when the camera delivers 60 fps.
+private struct CameraImage: View {
+    let gun: GunSession
+    let review: GunSession.Photo?
+    let mirror: Bool
+
+    var body: some View {
+        if let picture = review?.image ?? gun.still ?? gun.picture {
+            Image(decorative: picture, scale: 1)
+                .resizable().scaledToFit()
+                .scaleEffect(x: mirror && review == nil ? -1 : 1, y: 1)
+                .accessibilityLabel(review == nil ? "Live camera" : "Saved picture")
+        } else {
+            ProgressView("Starting camera…").colorScheme(.dark)
+        }
+    }
+}
+
 private struct CameraStage: View {
     let gun: GunSession
     let model: AppModel
@@ -92,8 +111,10 @@ private struct CameraStage: View {
     }
 
     var body: some View {
-        VStack(spacing: 16) {
+        VStack(spacing: 10) {
             preview
+            PhotoExposureControls(gun: gun)
+                .disabled(review != nil || gun.still != nil)
             HStack(spacing: 0) {
                 HStack(spacing: 14) {
                     Toggle("Mirror preview", systemImage: "arrow.left.and.right.righttriangle.left.righttriangle.right", isOn: $mirror)
@@ -143,14 +164,7 @@ private struct CameraStage: View {
         let reduced = reduced
         return ZStack {
             Color.black
-            if let picture = review?.image ?? gun.still ?? gun.picture {
-                Image(decorative: picture, scale: 1)
-                    .resizable().scaledToFit()
-                    .scaleEffect(x: mirror && review == nil ? -1 : 1, y: 1)
-                    .accessibilityLabel(review == nil ? "Live camera" : "Saved picture")
-            } else {
-                ProgressView("Starting camera…").colorScheme(.dark)
-            }
+            CameraImage(gun: gun, review: review, mirror: mirror)
         }
         .keyframeAnimator(initialValue: 0.0, trigger: gun.photos) { view, flash in
             view.overlay(.white.opacity(reduced ? 0 : flash))

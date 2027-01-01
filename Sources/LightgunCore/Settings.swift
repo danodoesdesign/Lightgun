@@ -81,6 +81,8 @@ public struct GunSettings: Hashable, Codable, Sendable {
     public var autoExposure = true
     /// The exposure in tenths of a millisecond, when the app doesn't set it.
     public var exposure = AutoExposure.usual
+    /// Photos only, in tenths of a millisecond. Nil follows the room light.
+    public var photoExposure: Int?
     /// How much to squeeze positions towards the middle, if macOS trims the edges. 1 is none.
     public var edgeX = 1.0, edgeY = 1.0
     /// How far the sights point from where the camera looks, in fractions of the camera's picture. Added to the gun's own offset. Up and left are negative.
@@ -128,6 +130,7 @@ public struct GunSettings: Hashable, Codable, Sendable {
         aim = get(.aim, d.aim); pointerOnClick = get(.pointerOnClick, d.pointerOnClick); controller = get(.controller, d.controller); photos = get(.photos, d.photos)
         kickOn = get(.kickOn, false); kickStrength = get(.kickStrength, d.kickStrength); kickRepeat = get(.kickRepeat, false)
         autoExposure = get(.autoExposure, true); exposure = get(.exposure, d.exposure); if exposure == 78 { exposure = 83 }     // the usual one until December 2026
+        photoExposure = (try? c.decode(Int.self, forKey: .photoExposure)).map(PhotoExposure.bounded)
         edgeX = get(.edgeX, 1); edgeY = get(.edgeY, 1)
         sightX = get(.sightX, 0); sightY = get(.sightY, 0); smoothing = get(.smoothing, d.smoothing)
         slots = (try? c.decodeIfPresent([UInt8].self, forKey: .slots)) ?? nil
@@ -140,7 +143,7 @@ public struct GunSettings: Hashable, Codable, Sendable {
     /// These settings with everything the gun never hears about left out, to tell when it needs telling.
     public var forGun: GunSettings {
         var s = self; let d = GunSettings()
-        s.crosshairOverride = nil; s.showShotsOverride = nil; s.crosshairScale = 1
+        s.crosshairOverride = nil; s.showShotsOverride = nil; s.crosshairScale = 1; s.photoExposure = nil
         s.name = d.name; s.colour = 0; s.exposure = d.exposure; s.autoExposure = d.autoExposure; s.edgeX = 1; s.edgeY = 1; s.sightX = 0; s.sightY = 0; s.smoothing = d.smoothing; s.boreSignX = 1; s.boreSignY = 1; s.upsideDown = nil; s.lens = nil
         return s
     }

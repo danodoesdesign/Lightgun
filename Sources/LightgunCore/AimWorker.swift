@@ -80,6 +80,8 @@ public final class AimWorker: @unchecked Sendable {
         public var reading: AimReading, moved: Bool
         /// On the few pictures where it's measured.
         public var light: Light?
+        public var job: Job = .aiming
+        public var photoLight: PhotoExposure.Sample?
     }
     /// What the camera's pictures are for.
     public enum Job: Sendable { case aiming, photos, nothing }
@@ -107,6 +109,7 @@ public final class AimWorker: @unchecked Sendable {
     private var board: CameraBoard, bore = (x: 0.0, y: 0.0)
     private var frames = 0, thumb: [UInt8] = [], still = 0, light = Light(brightest: 255, high: 255, clipped: 0)
     private var roll = PhotoRoll()
+    private var lastPhotoMeter: Double?
     private weak var lastRecorder: Recorder?
 
     public init(board: CameraBoard, onOutput: @escaping @Sendable (Output) -> Void, onPicture: @escaping @Sendable (CameraPicture) -> Void = { _ in }) {
@@ -168,12 +171,24 @@ public final class AimWorker: @unchecked Sendable {
             CameraPicture(luma, width: width, height: height, stride: stride, colour: colour, colourStride: colourStride, upsideDown: board.upsideDown, reading: r, time: time)
         }
         var reading = AimReading(); reading.time = time
-        if now.job != .photos, !roll.isEmpty { roll = PhotoRoll() }
+        if now.job != .photos, !roll.isEmpty { roll = PhotoRoll(); lastPhotoMeter = nil }
         guard now.job == .aiming else {
             followers.forEach { $0.trim(2) }; held = 0; frames += 1
-            if now.job == .photos { roll.add(picture(reading, colour: colour)) }
-            onOutput(Output(reading: reading, moved: false))
-            if let p = roll.newest { if frames % 2 == 0 { onPicture(p) } } else if now.wantsPicture, frames % 4 == 0 { onPicture(picture(reading, colour: nil)) }
+            var output = Output(reading: reading, moved: false, job: now.job)
+            if now.job == .photos {
+                let frame = picture(reading, colour: colour)
+                roll.add(frame)
+                // Keep metering independent of camera speed, including in dim light.
+                if lastPhotoMeter.map({ time < $0 || time - $0 >= 0.10 }) ?? true {
+                    lastPhotoMeter = time
+                    output.photoLight = .init(histogram: Self.histogram(luma, width, height, stride, step: 8))
+                }
+                onOutput(output)
+                onPicture(frame)
+            } else {
+                onOutput(output)
+                if now.wantsPicture, frames % 4 == 0 { onPicture(picture(reading, colour: nil)) }
+            }
             return
         }
         if let recorder {
@@ -184,7 +199,7 @@ public final class AimWorker: @unchecked Sendable {
         }
         lastRecorder = recorder
 
-        if frames % 10 == 0 { light = Self.light(luma, width, height, stride) }
+        if frames % 10 == 0 { light = Light(Self.histogram(luma, width, height, stride, step: 4)) }
         // In plain black there's nothing to find.
         if light.brightest < Self.black { followers.forEach { $0.forgetLosses() }; held = 0 }
         else {
@@ -296,10 +311,12 @@ public final class AimWorker: @unchecked Sendable {
 
     /// Below this nothing in the picture can be a screen. The camera's black is 16.
     public static let black: UInt8 = 36
-    private static func light(_ p: UnsafePointer<UInt8>, _ w: Int, _ h: Int, _ stride: Int) -> Light {
+    private static func histogram(_ p: UnsafePointer<UInt8>, _ w: Int, _ h: Int, _ stride: Int, step: Int) -> [Int] {
         var counts = [Int](repeating: 0, count: 256)
-        for y in Swift.stride(from: 2, to: h, by: 4) { for x in Swift.stride(from: 2, to: w, by: 4) { counts[Int(p[y * stride + x])] += 1 } }
-        return Light(counts)
+        for y in Swift.stride(from: step / 2, to: h, by: step) {
+            for x in Swift.stride(from: step / 2, to: w, by: step) { counts[Int(p[y * stride + x])] += 1 }
+        }
+        return counts
     }
 
     /// Whether the picture changed since a third of a second ago.

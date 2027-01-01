@@ -84,6 +84,11 @@ import SwiftUI
                 await model.pressPretend(0, 1)
                 try? await Task.sleep(for: .seconds(1.6))
                 await capture("photo-booth", AnyView(SettingsView(model: model, cameraMode: true)), size: size)
+                g.useBooth(true)
+                g.settings.photoExposure = 39
+                for _ in 0..<50 where !g.shutterReady || g.rate == 0 { try? await Task.sleep(for: .milliseconds(100)) }
+                await capture("photo-manual", AnyView(SettingsView(model: model, cameraMode: true)), size: NSSize(width: 880, height: 595))
+                g.settings.photoExposure = nil
                 print("booth pictures \(g.photos), recent \(g.recentPhotos.count), other gun aiming \(model.guns[1].aims)")
                 g.useBooth(false)
                 for p in g.recentPhotos where p.file.path.hasPrefix(model.folder.path + "/") {

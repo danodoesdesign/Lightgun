@@ -113,7 +113,8 @@ public final class SimulatedCamera: CameraSource, @unchecked Sendable {
     private var timer: DispatchSourceTimer?
     private let lock = NSLock()
     /// Nil is the camera’s own choice.
-    public private(set) var exposure: Int? = 83
+    private var shutter: Int? = 83
+    public var exposure: Int? { lock.withLock { shutter } }
     private var quiet = false
     /// Stops sending pictures without a word, as a real one can.
     public var stalled: Bool { get { lock.withLock { quiet } } set { lock.withLock { quiet = newValue } } }
@@ -128,13 +129,19 @@ public final class SimulatedCamera: CameraSource, @unchecked Sendable {
         let t = DispatchSource.makeTimerSource(queue: worker.queue)
         t.schedule(deadline: .now(), repeating: 1 / 60.0)
         t.setEventHandler { [weak self] in
-            guard self?.stalled == false else { return }
+            guard let self, !self.stalled else { return }
             let now = hostTime(), a = (now - start) * 0.8
-            let picture = scene.draw(screen, .init(x: 0.5 + 0.35 * cos(a), y: 0.5 + 0.3 * sin(a), roll: 0.05 * sin(a)), seed: UInt64(now * 1000))
+            // Simulate the sensor response so the Preview slider changes
+            // both the live image and the pictures that reach the album.
+            var lit = scene
+            let scale = sqrt(Double(self.exposure ?? 83) / 83)
+            lit.brightness *= scale
+            lit.room *= scale
+            let picture = lit.draw(screen, .init(x: 0.5 + 0.35 * cos(a), y: 0.5 + 0.3 * sin(a), roll: 0.05 * sin(a)), seed: UInt64(now * 1000))
             worker.process(picture, width: 640, height: 480, stride: 640, colour: Self.colour, colourStride: 640, time: now)
         }
         t.resume(); lock.withLock { timer = t }
     }
     public func stop() { lock.withLock { timer?.cancel(); timer = nil } }
-    public func setExposure(_ tenths: Int?) throws { exposure = tenths }
+    public func setExposure(_ tenths: Int?) throws { lock.withLock { shutter = tenths } }
 }

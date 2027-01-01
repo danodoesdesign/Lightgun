@@ -42,6 +42,10 @@ With the model focused, arrow keys rotate it, Space pauses or resumes, and Escap
 
 **Camera** in the window toolbar temporarily switches the selected gun to photo mode. Choose a gun, then pull the trigger or click the shutter. You can mirror the preview, set a timer and review recent shots. **Done** restores the previous mode. The other gun can keep aiming.
 
+**Auto** adjusts exposure as the light changes. Drag the slider to switch to **Manual**, or choose **Manual** to hold the current exposure. Shorter times reduce motion blur. Longer times brighten the picture, up to 16.6 ms. The frame rate shows how many frames the camera sends each second.
+
+Each gun remembers its own photo setting. You can also change it in the **Camera** inspector in *Take pictures* mode. Aiming keeps its separate exposure settings.
+
 ## Set up the screen
 
 Changes in **Global settings** apply to both guns. **Screen** controls the displays and marks the cameras use for tracking. **Permissions** covers the whole app.

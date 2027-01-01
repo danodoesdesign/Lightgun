@@ -1,6 +1,7 @@
 import AppKit
 import LightgunCore
 import MetalKit
+import Simulation
 import SwiftUI
 import Testing
 @testable import Lightgun
@@ -77,6 +78,46 @@ import Testing
         await model.shutDown()
         let empty = DevicePlace.list(model)
         #expect(empty.count == 2 && empty.allSatisfy { $0.gun == nil })
+    }
+
+    @Test func photoShuttersStayWithTheirGunAndRestoreTracking() async throws {
+        _ = NSApplication.shared
+        let model = AppModel(simulated: true)
+        let a = model.guns[0], b = model.guns[1]
+        let ready = await waitFor({ a.canEnterBooth && b.canEnterBooth }, seconds: 6)
+        #expect(ready)
+        let ca = try #require(a.camera as? SimulatedCamera)
+        let cb = try #require(b.camera as? SimulatedCamera)
+        a.settings.autoExposure = false
+        a.settings.exposure = 39
+        b.settings.autoExposure = false
+        b.settings.exposure = 83
+        a.useBooth(true)
+        let active = await waitFor({ a.shutterReady && a.rate > 0 }, seconds: 5)
+        #expect(active)
+        let before = a.settings.forGun
+        a.settings.photoExposure = 114
+        let applied = await waitFor { ca.exposure == 114 && cb.exposure == 83 }
+        #expect(applied && a.shutterReady && b.aims && a.settings.forGun == before)
+        #expect(model.settings.guns[a.key]?.photoExposure == 114)
+        #expect(b.settings.photoExposure == nil && !a.settings.autoExposure)
+        a.settings.photoExposure = 166
+        a.useBooth(false)
+        b.useBooth(true)
+        b.settings.photoExposure = 55
+        let restored = await waitFor({ b.shutterReady && ca.exposure == 39 && cb.exposure == 55 }, seconds: 5)
+        #expect(restored && a.aims && !a.inBooth)
+        a.settings.mode = .photos
+        let persistent = await waitFor({ ca.exposure == 166 && a.picture != nil }, seconds: 4)
+        #expect(persistent && cb.exposure == 55)
+        b.settings.photoExposure = nil
+        let resumed = await waitFor { cb.exposure != 55 && b.settings.photoExposure == nil }
+        #expect(resumed && ca.exposure == 166)
+        b.useBooth(false)
+        a.settings.mode = .pointerOnClick
+        let aiming = await waitFor({ ca.exposure == 39 && cb.exposure == 83 && a.aims && b.aims }, seconds: 5)
+        #expect(aiming)
+        await model.shutDown()
     }
 
     @Test func cameraWindowRestoresOnlyTheSelectedGun() async throws {
